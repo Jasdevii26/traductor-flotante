@@ -13,8 +13,8 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
-        // Solo procesadores de teléfono (ARM): el APK pasa de ~110 MB a la mitad.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Solo procesadores de 64 bits (casi todos los teléfonos actuales) para que el APK pese poco.
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     signingConfigs {
@@ -32,10 +32,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    // Librerías nativas comprimidas dentro del APK: descarga mucho más pequeña.
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Lector de texto vía Google Play Services: el modelo se descarga en el teléfono, no va en el APK.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
 }
