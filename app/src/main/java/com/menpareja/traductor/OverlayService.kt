@@ -89,6 +89,9 @@ class OverlayService : Service() {
     private var bubbleMenu: LinearLayout? = null
     private var pauseButton: Button? = null
     private var listenModeButton: Button? = null
+    private var audioButton: Button? = null
+    private var captioner: AudioCaptioner? = null
+    private val clearCaption = Runnable { overlay?.setCaption("", null, null) }
 
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var translator: Translator? = null
@@ -152,11 +155,62 @@ class OverlayService : Service() {
 
         running = true
         TranslatorTileService.requestRefresh(this)
-        setupCapture()
-        addOverlay()
-        addBubble()
+        try {
+            setupCapture()
+        } catch (e: Exception) {
+            Log.w(TAG, "captura", e)
+            toast("No se pudo empezar a grabar la pantalla: ${e.javaClass.simpleName}")
+            stopSelf(); return
+        }
+        try {
+            addOverlay()
+            addBubble()
+        } catch (e: Exception) {
+            Log.w(TAG, "overlay", e)
+            toast("Android no deja a Traductor mostrarse sobre otras apps. Revisa ese permiso en Ajustes > Apps > Traductor.")
+            stopSelf(); return
+        }
         prepareTranslator()
         workHandler.postDelayed(tick, TICK_MS)
+    }
+
+    // ---------- Subtítulos del audio ----------
+
+    private fun toggleAudio() {
+        toggleMenu(false)
+        if (captioner != null) {
+            captioner?.stop(); captioner = null
+            main.removeCallbacks(clearCaption); overlay?.setCaption("", null, null)
+            audioButton?.text = "Subtítulos del audio: no"
+            return
+        }
+        if (!AudioCaptioner.supported()) { toast("Los subtítulos del audio necesitan Android 10 o superior"); return }
+        if (!Perms.canRecordAudio(this)) {
+            toast("Abre Traductor y toca \"Permitir captar audio\"")
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
+        val mp = projection ?: return
+        captioner = AudioCaptioner(this, mp,
+            onStatus = { toast(it) },
+            onPartial = { p -> main.post { showCaption(p, null) } },
+            onFinal = { f -> main.post { translateCaption(f) } }
+        ).also { it.start() }
+        audioButton?.text = "Subtítulos del audio: sí"
+    }
+
+    private fun showCaption(original: String, translated: String?) {
+        if (paused || original.isBlank()) return
+        overlay?.setCaption(original, translated, if (translated != null && lang == Lang.ZH) pinyin(translated) else null)
+        main.removeCallbacks(clearCaption)
+        main.postDelayed(clearCaption, 8000)
+    }
+
+    private fun translateCaption(text: String) {
+        val t = translator
+        if (t == null || !modelReady) { showCaption(text, null); return }
+        showCaption(text, null)
+        t.translate(text).addOnSuccessListener { tr -> showCaption(text, tr) }
     }
 
     private fun readScreenSize() {
@@ -368,6 +422,8 @@ class OverlayService : Service() {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         menu.addView(langRow)
+        audioButton = Button(this).apply { text = "Subtítulos del audio: no"; setOnClickListener { toggleAudio() } }
+        menu.addView(audioButton)
         listenModeButton = Button(this).apply { text = "Tocar para escuchar"; setOnClickListener { setListenMode(!listenMode); toggleMenu(false) } }
         menu.addView(listenModeButton)
         menu.addView(Button(this).apply { text = "Escuchar todo"; setOnClickListener { speakAll() } })
@@ -484,6 +540,8 @@ class OverlayService : Service() {
 
     override fun onDestroy() {
         running = false
+        captioner?.stop(); captioner = null
+        main.removeCallbacks(clearCaption)
         workHandler.removeCallbacksAndMessages(null)
         runCatching { overlay?.let { wm.removeView(it) } }
         runCatching { bubble?.let { wm.removeView(it) } }

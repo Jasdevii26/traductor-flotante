@@ -53,6 +53,20 @@ class OverlayView(context: Context) : View(context) {
 
     fun highlight(item: OverlayItem?) { highlighted = item; invalidate() }
 
+    // ---- Subtítulos del audio: original arriba, traducción debajo ----
+    private var captionOriginal = ""
+    private var captionItem: OverlayItem? = null
+    private var captionRect: RectF? = null
+    private val captionBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E6111418") }
+    private val captionText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+
+    fun setCaption(original: String, translated: String?, pinyin: String?) {
+        captionOriginal = original
+        captionItem = if (original.isBlank() || translated.isNullOrBlank()) null
+            else OverlayItem(Rect(), 1, original, translated, pinyin)
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         drawn.clear()
@@ -96,6 +110,43 @@ class OverlayView(context: Context) : View(context) {
             canvas.restore()
             drawn += box to item
         }
+        drawCaption(canvas)
+    }
+
+    private fun drawCaption(canvas: Canvas) {
+        captionRect = null
+        if (captionOriginal.isBlank()) return
+        val pad = 10 * density
+        val w = (width - 32 * density).toInt()
+        val inner = w - (2 * pad).toInt()
+        captionText.textSize = 16 * density
+        textPaint.textSize = 16 * density
+        pinyinPaint.textSize = 13 * density
+        val orig = layout(captionOriginal, captionText, inner)
+        val item = captionItem
+        val tr = item?.let { layout(it.translated, textPaint, inner) }
+        val py = item?.pinyin?.takeIf { it.isNotBlank() }?.let { layout(it, pinyinPaint, inner) }
+        val trH = if (tr != null) tr.height + (py?.height ?: 0) + 2 * pad + 6 * density else 0f
+        val total = orig.height + 2 * pad + trH
+        val left = 16 * density
+        val bottom = height - 96 * density
+        val top = bottom - total
+        val r = 12 * density
+        val origBox = RectF(left, top, left + w, top + orig.height + 2 * pad)
+        canvas.drawRoundRect(origBox, r, r, captionBg)
+        canvas.save(); canvas.translate(left + pad, top + pad); orig.draw(canvas); canvas.restore()
+        if (tr != null && item != null) {
+            val tTop = origBox.bottom + 6 * density
+            val tBox = RectF(left, tTop, left + w, bottom)
+            val on = highlighted?.original == item.original
+            canvas.drawRoundRect(tBox, r, r, if (on) bgOn else bg)
+            canvas.drawRoundRect(tBox, r, r, if (on) borderOn else border)
+            canvas.save(); canvas.translate(left + pad, tTop + pad); tr.draw(canvas)
+            if (py != null) { canvas.translate(0f, tr.height.toFloat()); py.draw(canvas) }
+            canvas.restore()
+            drawn += tBox to item
+        }
+        captionRect = RectF(left, top, left + w, bottom)
     }
 
     private fun layout(text: String, paint: TextPaint, width: Int): StaticLayout =

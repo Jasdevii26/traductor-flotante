@@ -4,20 +4,14 @@ import android.app.Activity
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
-import android.provider.Settings
-import android.widget.Toast
 
 /** Pantalla invisible que solo pide a Android el permiso para grabar la pantalla. */
 class ProjectionRequestActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Primero permite que Traductor se muestre sobre otras apps", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            finish()
-            return
-        }
+        // Algunos teléfonos responden mal a la comprobación del permiso aunque esté concedido,
+        // así que no bloqueamos: el servicio avisa si de verdad no puede dibujar encima.
         val mpm = getSystemService(MediaProjectionManager::class.java)
         @Suppress("DEPRECATION")
         startActivityForResult(mpm.createScreenCaptureIntent(), REQ)

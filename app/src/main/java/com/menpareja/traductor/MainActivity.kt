@@ -26,6 +26,7 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var overlayButton: Button
+    private lateinit var audioButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +67,11 @@ class MainActivity : Activity() {
             }
         }
         col.addView(overlayButton)
+        audioButton = Button(this).apply {
+            setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2) }
+        }
+        col.addView(audioButton)
+        col.addView(text("El audio sirve para subtitular y traducir lo que suena en apps como YouTube. Las apps que no lo permiten (llamadas, Netflix) simplemente no se oyen.", 13f, color = "#5F6368"))
 
         col.addView(text("3. Botón en el panel de arriba", 17f, bold = true).apply { setPadding(0, dp(20), 0, dp(4)) })
         col.addView(Button(this).apply {
@@ -98,10 +104,17 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        val ok = Settings.canDrawOverlays(this)
+        val ok = Perms.canOverlay(this)
         overlayButton.text = if (ok) "Mostrar sobre otras apps: permitido" else "Permitir mostrar sobre otras apps"
-        overlayButton.isEnabled = !ok
+        val audio = Perms.canRecordAudio(this)
+        audioButton.text = if (audio) "Captar audio: permitido" else "Permitir captar audio (opcional)"
+        audioButton.isEnabled = !audio
         status.text = "Versión ${packageManager.getPackageInfo(packageName, 0).versionName}"
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        onResume()
     }
 
     private fun addTile() {

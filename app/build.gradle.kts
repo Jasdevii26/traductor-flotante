@@ -27,6 +27,14 @@ android {
         }
     }
 
+    buildTypes {
+        getByName("debug") {
+            // Quita código sin usar para que el APK pese menos.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -42,4 +50,7 @@ dependencies {
     // Lector de texto vía Google Play Services: el modelo se descarga en el teléfono, no va en el APK.
     implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
     implementation("com.google.mlkit:translate:17.0.3")
+    // Voz a texto sin internet para los subtítulos del audio.
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 }
