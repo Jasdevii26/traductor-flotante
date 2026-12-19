@@ -62,7 +62,7 @@ class OverlayService : Service() {
         const val EXTRA_DATA = "data"
         private const val CHANNEL = "traductor"
         private const val NOTIF_ID = 7
-        private const val TICK_MS = 1200L
+        private const val TICK_MS = 800L
         private const val TAG = "Traductor"
 
         @Volatile var running = false
@@ -96,7 +96,7 @@ class OverlayService : Service() {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     private var translator: Translator? = null
     @Volatile private var modelReady = false
-    private val cache = HashMap<String, String>()
+    private var cache: PhraseCache? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
@@ -258,7 +258,8 @@ class OverlayService : Service() {
     private fun prepareTranslator() {
         translator?.close()
         modelReady = false
-        cache.clear()
+        cache?.save()
+        cache = PhraseCache(this, lang)
         val t = Translation.getClient(
             TranslatorOptions.Builder()
                 .setSourceLanguage(TranslateLanguage.SPANISH)
@@ -267,10 +268,17 @@ class OverlayService : Service() {
         )
         translator = t
         val wanted = lang
-        toast("Preparando ${lang.label.lowercase()}… (la primera vez descarga unos 30 MB)")
-        t.downloadModelIfNeeded(DownloadConditions.Builder().build())
-            .addOnSuccessListener { if (wanted == lang) { modelReady = true; toast("Traduciendo a ${lang.label.lowercase()}") } }
-            .addOnFailureListener { toast("No se pudo descargar el idioma. Revisa tu conexión.") }
+        LanguagePacks.isReady(lang).addOnCompleteListener { r ->
+            if (wanted != lang) return@addOnCompleteListener
+            if (r.isSuccessful && r.result == true) {
+                modelReady = true   // ya está en el teléfono: nada que esperar
+                return@addOnCompleteListener
+            }
+            toast("Descargando ${lang.label.lowercase()} (solo esta vez, unos 30 MB)…")
+            t.downloadModelIfNeeded(DownloadConditions.Builder().build())
+                .addOnSuccessListener { if (wanted == lang) { modelReady = true; toast("Listo: traduciendo a ${lang.label.lowercase()}") } }
+                .addOnFailureListener { toast("No se pudo descargar el idioma. Revisa tu conexión.") }
+        }
     }
 
     // ---------- Bucle: capturar, leer, traducir ----------
@@ -320,8 +328,16 @@ class OverlayService : Service() {
             if (blocks.isEmpty()) { current = emptyList(); overlay?.setItems(current) }
             return
         }
+        val c = cache
+        // Primero, al instante, lo que ya conocemos.
+        val known = blocks.mapNotNull { (box, lines, src) ->
+            val tr = c?.get(src) ?: return@mapNotNull null
+            if (sameText(tr, src)) null else OverlayItem(box, lines, src, tr, if (lang == Lang.ZH) pinyin(tr) else null)
+        }
+        if (known.size == blocks.size || known.isNotEmpty()) { current = known; overlay?.setItems(known) }
+        if (known.size == blocks.size) { busy = false; return }
         val tasks: List<Task<String>> = blocks.map { (_, _, src) ->
-            cache[src]?.let { Tasks.forResult(it) } ?: t.translate(src).addOnSuccessListener { cache[src] = it }
+            c?.get(src)?.let { Tasks.forResult(it) } ?: t.translate(src).addOnSuccessListener { c?.set(src, it) }
         }
         Tasks.whenAllComplete(tasks).addOnCompleteListener {
             busy = false
@@ -334,7 +350,6 @@ class OverlayService : Service() {
             current = items
             overlay?.setItems(items)
         }
-        if (cache.size > 500) cache.clear()
     }
 
     private fun sameText(a: String, b: String) = a.trim().equals(b.trim(), ignoreCase = true)
@@ -478,6 +493,7 @@ class OverlayService : Service() {
 
     private fun togglePause() {
         paused = !paused
+        cache?.save()
         if (paused) { current = emptyList(); overlay?.setItems(current); generation++ }
         pauseButton?.text = if (paused) "Reanudar" else "Pausar"
         (bubbleMain?.background as? GradientDrawable)?.setColor(Color.parseColor(if (paused) "#6B7075" else "#2457D6"))
@@ -550,6 +566,7 @@ class OverlayService : Service() {
         runCatching { reader?.close() }
         runCatching { projection?.stop() }
         projection = null
+        cache?.save()
         translator?.close()
         recognizer.close()
         tts?.shutdown()

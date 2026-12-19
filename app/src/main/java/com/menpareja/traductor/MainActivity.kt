@@ -27,6 +27,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var overlayButton: Button
     private lateinit var audioButton: Button
+    private lateinit var packsStatus: TextView
+    private lateinit var packsButton: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +61,15 @@ class MainActivity : Activity() {
         }
         group.setOnCheckedChangeListener { _, id -> Prefs.setLang(this, Lang.values()[id - 1]) }
         col.addView(group)
+
+        packsStatus = text("", 14f, color = "#444746")
+        col.addView(packsStatus)
+        packsButton = Button(this).apply {
+            text = "Descargar los 3 idiomas ahora (unos 90 MB)"
+            setOnClickListener { downloadPacks(wifiOnly = false) }
+        }
+        col.addView(packsButton)
+        col.addView(text("Se descargan una sola vez. Después la traducción funciona al instante y sin internet.", 13f, color = "#5F6368"))
 
         col.addView(text("2. Permisos", 17f, bold = true).apply { setPadding(0, dp(20), 0, dp(4)) })
         overlayButton = Button(this).apply {
@@ -110,6 +121,50 @@ class MainActivity : Activity() {
         audioButton.text = if (audio) "Captar audio: permitido" else "Permitir captar audio (opcional)"
         audioButton.isEnabled = !audio
         status.text = "Versión ${packageManager.getPackageInfo(packageName, 0).versionName}"
+        refreshPacks(autoDownload = true)
+    }
+
+    private var downloading = false
+
+    private fun refreshPacks(autoDownload: Boolean = false) {
+        LanguagePacks.downloaded().addOnSuccessListener { set ->
+            val missing = Lang.values().filter { it.mlkit !in set } +
+                (if (com.google.mlkit.nl.translate.TranslateLanguage.SPANISH !in set) listOf(null) else emptyList())
+            if (missing.isEmpty()) {
+                packsStatus.text = "Idiomas listos en el teléfono: portugués, italiano y mandarín."
+                packsButton.isEnabled = false
+                packsButton.text = "Idiomas descargados"
+            } else if (!downloading) {
+                val names = Lang.values().filter { it.mlkit !in set }.joinToString(", ") { it.label.lowercase() }
+                packsStatus.text = if (names.isEmpty()) "Falta el paquete de español." else "Faltan: $names."
+                packsButton.isEnabled = true
+                if (autoDownload) downloadPacks(wifiOnly = true)
+            }
+        }
+    }
+
+    private var autoStarted = false
+
+    private fun downloadPacks(wifiOnly: Boolean) {
+        if (downloading) return
+        if (wifiOnly) {
+            // Descarga automática con Wi-Fi; el botón sigue disponible para forzarla con datos.
+            if (autoStarted) return
+            autoStarted = true
+            packsStatus.text = packsStatus.text.toString() + " Se descargarán solos con Wi-Fi."
+            LanguagePacks.downloadAll(true).addOnCompleteListener { refreshPacks() }
+            return
+        }
+        downloading = true
+        packsButton.isEnabled = false
+        packsStatus.text = "Descargando idiomas… puedes seguir usando el teléfono."
+        LanguagePacks.downloadAll(false).addOnCompleteListener { t ->
+            downloading = false
+            if (!t.isSuccessful && !wifiOnly) {
+                Toast.makeText(this, "No se pudo descargar. Revisa tu conexión.", Toast.LENGTH_LONG).show()
+            }
+            refreshPacks()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
