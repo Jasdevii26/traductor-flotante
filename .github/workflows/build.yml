@@ -2,7 +2,11 @@ name: Compilar APK
 
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -18,7 +22,24 @@ jobs:
           gradle-version: "8.9"
       - name: Compilar
         run: gradle assembleDebug --stacktrace
+      - name: Renombrar APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk traductor-prueba-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: traductor-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: traductor-prueba-*.apk
+      - name: Publicar versión descargable
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: prueba-${{ github.run_number }}
+          name: Prueba ${{ github.run_number }}
+          files: traductor-prueba-${{ github.run_number }}.apk
+          prerelease: true
+      - name: Guardar APK en la rama apk
+        run: |
+          mkdir /tmp/apk && cp traductor-prueba-*.apk /tmp/apk/traductor-prueba.apk
+          cd /tmp/apk
+          git init -q -b apk
+          git add traductor-prueba.apk
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "APK de la prueba ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" apk
